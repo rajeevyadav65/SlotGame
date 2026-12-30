@@ -27,10 +27,13 @@ namespace SlotGame.EditorTools
         [MenuItem("Slot Game/Build Scene")]
         public static void BuildScene()
         {
+            // Don't silently discard the user's unsaved scene.
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             ImportSprites();
-            GameObject reelPrefab = BuildReelPrefab();
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            // Created after NewScene, which can unload assets referenced only from code.
+            GameObject reelPrefab = BuildReelPrefab();
 
             var camera = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener)).GetComponent<Camera>();
             camera.tag = "MainCamera";
@@ -155,6 +158,7 @@ namespace SlotGame.EditorTools
         public static void BuildWebGL()
         {
             BuildScene();
+            if (!System.IO.File.Exists(ScenePath)) return;
             // Uncompressed so any static host can serve it without special headers.
             PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled;
             PlayerSettings.defaultWebScreenWidth = (int)ScreenSize.x;

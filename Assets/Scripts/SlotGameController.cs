@@ -74,6 +74,7 @@ namespace SlotGame
                 return;
             }
 
+            int stake = machine.Bet;
             SpinResult result = machine.Spin();
             if (result == null)
             {
@@ -83,16 +84,18 @@ namespace SlotGame
 
             // A new spin cuts a celebration short instead of making the player wait.
             if (celebration != null) StopCoroutine(celebration);
-            StartCoroutine(PlaySpin(result));
+            StartCoroutine(PlaySpin(result, stake));
         }
 
-        private IEnumerator PlaySpin(SpinResult result)
+        private IEnumerator PlaySpin(SpinResult result, int stake)
         {
             spinning = true;
             winText.text = "0";
             messageText.text = "Good luck!";
             RefreshHud();
-            // The payout is already in the balance; hide it until the reels stop.
+            // The rules have already settled this spin; keep the outcome hidden until the reels stop.
+            int freeSpinsLeft = machine.FreeSpins - result.FreeSpinsAwarded;
+            betText.text = freeSpinsLeft > 0 ? $"FREE x{freeSpinsLeft}" : $"BET {stake}";
             creditsText.text = (machine.Credits - result.Payout).ToString();
 
             StartCoroutine(PullLever());
