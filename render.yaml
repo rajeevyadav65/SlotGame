@@ -1,0 +1,7 @@
+# Static sites are free on Render.
+services:
+  - type: web
+    name: slot-machine
+    runtime: static
+    buildCommand: "true"
+    staticPublishPath: ./Build/WebGL
