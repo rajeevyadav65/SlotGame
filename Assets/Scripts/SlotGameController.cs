@@ -9,11 +9,11 @@ namespace SlotGame
     {
         [Header("Reels")]
         [SerializeField] private Reel[] reels;
-        [SerializeField] private float firstReelSeconds = 1.6f;
-        [SerializeField] private float reelStaggerSeconds = 0.6f;
+        [SerializeField] private float firstReelSeconds = 0.9f;
+        [SerializeField] private float reelStaggerSeconds = 0.3f;
 
         [Header("Lever")]
-        [SerializeField] private Button leverButton;
+        [SerializeField] private LeverInput lever;
         [SerializeField] private Image leverImage;
         [SerializeField] private Sprite leverUp;
         [SerializeField] private Sprite leverDown;
@@ -31,12 +31,22 @@ namespace SlotGame
         [SerializeField] private Button yesButton;
         [SerializeField] private Button noButton;
 
+        [Header("Feedback")]
+        [SerializeField] private WinEffects effects;
+        [SerializeField] private AudioSource sfx;
+        [SerializeField] private AudioSource spinLoop;
+        [SerializeField] private AudioClip leverClip;
+        [SerializeField] private AudioClip stopClip;
+        [SerializeField] private AudioClip winClip;
+        [SerializeField] private AudioClip jackpotClip;
+
+        private Coroutine celebration;
         private readonly SlotMachine machine = new SlotMachine();
         private bool spinning;
 
         private void Awake()
         {
-            leverButton.onClick.AddListener(TrySpin);
+            lever.Pressed += TrySpin;
             lowerBetButton.onClick.AddListener(() => { machine.LowerBet(); RefreshHud(); });
             raiseBetButton.onClick.AddListener(() => { machine.RaiseBet(); RefreshHud(); });
             yesButton.onClick.AddListener(Restart);
@@ -46,7 +56,7 @@ namespace SlotGame
         private void Start()
         {
             popup.SetActive(false);
-            messageText.text = "Pull the lever\nor press SPACE";
+            messageText.text = "Pull the lever\nor press SPACE\n(again to stop)";
             winText.text = "0";
             RefreshHud();
         }
@@ -58,7 +68,11 @@ namespace SlotGame
 
         private void TrySpin()
         {
-            if (spinning) return;
+            if (spinning)
+            {
+                foreach (Reel reel in reels) reel.Hurry();  // second press: quick stop
+                return;
+            }
 
             SpinResult result = machine.Spin();
             if (result == null)
@@ -67,6 +81,8 @@ namespace SlotGame
                 return;
             }
 
+            // A new spin cuts a celebration short instead of making the player wait.
+            if (celebration != null) StopCoroutine(celebration);
             StartCoroutine(PlaySpin(result));
         }
 
@@ -81,21 +97,28 @@ namespace SlotGame
 
             StartCoroutine(PullLever());
 
+            sfx.PlayOneShot(leverClip);
+            spinLoop.Play();
+
             Coroutine last = null;
             for (int i = 0; i < reels.Length; i++)
-            {
-                last = StartCoroutine(reels[i].SpinTo(result.Reels[i], firstReelSeconds + i * reelStaggerSeconds, 5 + i * 2));
-            }
+                last = StartCoroutine(SpinReel(i, result.Reels[i]));
             yield return last;  // the last reel has the longest spin
 
+            spinLoop.Stop();
+            spinning = false;
             winText.text = result.Payout.ToString();
             messageText.text = DescribeResult(result);
             RefreshHud();
-            if (result.IsWin) yield return CelebrateWin();
-
-            spinning = false;
-            RefreshHud();
+            if (result.IsWin) celebration = StartCoroutine(CelebrateWin(result.Reels[0]));
             if (!machine.CanSpin) popup.SetActive(true);
+        }
+
+        private IEnumerator SpinReel(int index, SlotSymbol target)
+        {
+            float seconds = firstReelSeconds + index * reelStaggerSeconds;
+            yield return StartCoroutine(reels[index].SpinTo(target, seconds, 3 + index));
+            sfx.PlayOneShot(stopClip);
         }
 
         private string DescribeResult(SpinResult result)
@@ -108,13 +131,17 @@ namespace SlotGame
         private IEnumerator PullLever()
         {
             leverImage.sprite = leverDown;
-            yield return new WaitForSeconds(0.35f);
+            yield return new WaitForSeconds(0.25f);
             leverImage.sprite = leverUp;
         }
 
-        private IEnumerator CelebrateWin()
+        private IEnumerator CelebrateWin(SlotSymbol symbol)
         {
-            const float Seconds = 1.2f;
+            const float Seconds = 1.6f;
+            bool jackpot = symbol == SlotSymbol.Seven;
+            sfx.PlayOneShot(jackpot ? jackpotClip : winClip);
+            effects.Burst(jackpot ? 60 : 24, Seconds);
+
             for (float time = 0f; time < Seconds; time += Time.deltaTime)
             {
                 float scale = 1f + 0.18f * Mathf.Abs(Mathf.Sin(time * Mathf.PI * 3f));
@@ -139,7 +166,6 @@ namespace SlotGame
             betText.text = machine.FreeSpins > 0 ? $"FREE x{machine.FreeSpins}" : $"BET {machine.Bet}";
             lowerBetButton.interactable = !spinning && machine.CanLowerBet;
             raiseBetButton.interactable = !spinning && machine.CanRaiseBet;
-            leverButton.interactable = !spinning;
         }
     }
 }

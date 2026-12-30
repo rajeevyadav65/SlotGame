@@ -12,10 +12,19 @@ namespace SlotGame
     {
         [SerializeField] private Image[] cells;
         [SerializeField] private Sprite[] symbolSprites;  // indexed by SlotSymbol
+        [SerializeField] private Sprite[] blurSprites;    // same order, motion smeared
         [SerializeField] private float spacing = 105f;
 
         private float position;  // strip index currently on the payline
         private Image paylineCell;
+        private float rate = 1f;
+        private bool blurred;
+
+        private const float BlurSpeed = 8f;   // symbols per second
+        private const float HurryRate = 4f;
+
+        /// <summary>Fast-forwards the spin in progress (quick stop).</summary>
+        public void Hurry() => rate = HurryRate;
 
         private void Start()
         {
@@ -30,13 +39,17 @@ namespace SlotGame
             int start = Mathf.RoundToInt(position);
             int distance = loops * count + ((int)target - start % count + count) % count;
 
-            for (float time = 0f; time < duration; time += Time.deltaTime)
+            rate = 1f;
+            for (float time = 0f; time < duration; time += Time.deltaTime * rate)
             {
-                position = start + ReelMotion.Travelled(time / duration, distance);
+                float next = start + ReelMotion.Travelled(time / duration, distance);
+                blurred = next - position > BlurSpeed * Time.deltaTime;
+                position = next;
                 Render();
                 yield return null;
             }
 
+            blurred = false;
             position = (int)target;  // exact, and keeps the number small
             Render();
         }
@@ -55,7 +68,7 @@ namespace SlotGame
             for (int i = 0; i < cells.Length; i++)
             {
                 int index = first + i;
-                cells[i].sprite = symbolSprites[(index % count + count) % count];
+                cells[i].sprite = (blurred ? blurSprites : symbolSprites)[(index % count + count) % count];
                 cells[i].rectTransform.anchoredPosition = new Vector2(0f, (index - position) * spacing);
                 cells[i].rectTransform.localScale = Vector3.one;
                 if (index == Mathf.RoundToInt(position)) paylineCell = cells[i];

@@ -5,7 +5,7 @@ namespace SlotGame
     /// <summary>Reel movement curve: accelerate, cruise, brake, then a small mechanical bounce.</summary>
     public static class ReelMotion
     {
-        private const float Accelerate = 0.15f;  // share of travel time
+        private const float Accelerate = 0.08f;  // share of travel time
         private const float Brake = 0.4f;        // share of travel time
         private const float TravelEnd = 0.9f;    // share of total time; the rest is the bounce
         private const float Overshoot = 0.18f;   // in symbols
