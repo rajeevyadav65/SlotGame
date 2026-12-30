@@ -29,6 +29,13 @@ No build is committed yet; make it once:
    `python3 -m http.server 8000 --directory Build/WebGL`, then open http://localhost:8000.
 4. Commit the generated `.meta` files, prefab, scene and `Build/WebGL`.
 
+### Or build on GitHub (no local Unity)
+
+1. Get a free Personal license in Unity Hub on any computer (**Preferences > Licenses > Add**).
+2. In the repo, **Settings > Secrets and variables > Actions**, add `UNITY_LICENSE` (contents of the
+   `.ulf` file), `UNITY_EMAIL` and `UNITY_PASSWORD`.
+3. **Actions > Build WebGL > Run workflow**. It commits `Build/WebGL` to `main`.
+
 ## Bonus features
 
 - Free spins on triple BAR (bet locked at the winning stake)
