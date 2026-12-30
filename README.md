@@ -16,6 +16,11 @@ Press again while the reels turn to stop them quickly. You win when all three sy
 
 Return to player is about 95%. When credits run out you can restart.
 
+## Web demo
+
+`demo/index.html` is a plain HTML5 version of the same rules and art, for trying the game online.
+It is **not** the Unity WebGL build. Run it with `sh build-site.sh && python3 -m http.server --directory public`.
+
 ## Build and run the WebGL version
 
 No build is committed yet; make it once:

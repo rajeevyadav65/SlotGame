@@ -8,3 +8,4 @@
 *.sln
 /Tests/bin/
 /Tests/obj/
+/public/

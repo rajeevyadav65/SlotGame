@@ -3,5 +3,5 @@ services:
   - type: web
     name: slot-machine
     runtime: static
-    buildCommand: "true"
-    staticPublishPath: ./Build/WebGL
+    buildCommand: sh build-site.sh
+    staticPublishPath: ./public

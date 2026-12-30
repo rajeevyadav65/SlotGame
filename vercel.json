@@ -1,6 +1,6 @@
 {
   "framework": null,
   "installCommand": "",
-  "buildCommand": "",
-  "outputDirectory": "Build/WebGL"
+  "buildCommand": "sh build-site.sh",
+  "outputDirectory": "public"
 }

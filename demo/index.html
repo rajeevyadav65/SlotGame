@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slot machine demo</title>
+<style>
+  html,body{margin:0;height:100%;background:#0a0312;overflow:hidden;font:bold 16px system-ui,sans-serif;color:#fff}
+  #game{position:absolute;left:50%;top:50%;width:1280px;height:720px}
+  canvas{display:block}
+  button{position:absolute;border:0;padding:0;background:none center/100% 100% no-repeat;cursor:pointer;touch-action:manipulation}
+  button:focus-visible{outline:3px solid #fff}
+  button:disabled{cursor:default}
+  #lever{left:901px;top:287px;width:100px;height:310px}
+  #lower{left:434px;top:636px;width:62px;height:64px;background-image:url(art/Buttons/prev_normal.png)}
+  #raise{left:784px;top:636px;width:62px;height:64px;background-image:url(art/Buttons/next_normal.png)}
+  #lower:disabled{background-image:url(art/Buttons/prev_disabled.png)}
+  #raise:disabled{background-image:url(art/Buttons/next_disabled.png)}
+  #popup{position:absolute;inset:0;background:#000b}
+  #popup[hidden]{display:none}
+  #dialog{position:absolute;left:330px;top:200px;width:620px;height:320px;background:url(art/popup.png) center/100% 100%;text-align:center;font-size:36px}
+  #yes{left:90px;top:192px;width:200px;height:76px;background-image:url(art/Buttons/yes_normal.png)}
+  #no{left:330px;top:192px;width:200px;height:76px;background-image:url(art/Buttons/no_normal.png)}
+  #note{position:absolute;right:12px;top:8px;font-size:13px;opacity:.7}
+  .sr{position:absolute;left:-9999px}
+</style>
+</head>
+<body>
+<main id="game">
+  <canvas id="c" width="1280" height="720" aria-hidden="true"></canvas>
+  <div id="note">Web demo (HTML5 preview of the Unity project)</div>
+  <p id="status" class="sr" aria-live="polite"></p>
+  <button id="lever" aria-label="Spin (or press Space)"></button>
+  <button id="lower" aria-label="Lower bet"></button>
+  <button id="raise" aria-label="Raise bet"></button>
+  <div id="popup" hidden>
+    <div id="dialog" role="dialog" aria-label="Out of credits">
+      <p>Out of credits!<br>Play again?</p>
+      <button id="yes" aria-label="Yes"></button>
+      <button id="no" aria-label="No"></button>
+    </div>
+  </div>
+</main>
+<script>
+// Port of Assets/Scripts (SlotMachine, ReelMotion, Reel, SlotGameController); keep the numbers in step.
+const NAMES = ['seven', 'cherry', 'bell', 'bar'], WEIGHTS = [2, 6, 4, 3], PAYS = [100, 3, 13, 30], BETS = [10, 50, 100];
+const $ = id => document.getElementById(id), g = $('c').getContext('2d');
+
+const img = path => Object.assign(new Image(), { src: 'art/' + path + '.png' });
+const art = {};
+for (const n of ['background', 'reel_backdrop', 'glass', 'machine_frame', 'lever_up', 'lever_down', 'lamp', 'coin']) art[n] = img('HD/' + n);
+for (const n of NAMES) { art[n] = img('HD/symbol_' + n); art[n + '_blur'] = img('HD/symbol_' + n + '_blur'); }
+art.panel = img('panel'); art.popup = img('popup');
+
+const audio = {};
+for (const n of ['lever', 'spin', 'stop', 'win', 'jackpot']) audio[n] = new Audio('sounds/' + n + '.wav');
+audio.spin.loop = true;
+const play = n => { audio[n].currentTime = 0; audio[n].play().catch(() => {}); };
+
+let credits, betIndex, freeSpins;
+const bet = () => BETS[betIndex];
+const canSpin = () => freeSpins > 0 || credits >= bet();
+
+function roll() {
+  let r = Math.floor(Math.random() * 15), s = 0;
+  while (r >= WEIGHTS[s]) r -= WEIGHTS[s++];
+  return s;
+}
+
+function travelled(time, distance) {
+  if (time >= 1) return distance;
+  const A = 0.08, B = 0.4, END = 0.9;
+  if (time >= END) return distance + 0.18 * Math.sin((time - END) / (1 - END) * Math.PI);
+  const t = Math.max(time, 0) / END, peak = 1 / (1 - A / 2 - B / 2);
+  if (t < A) return distance * peak * t * t / (2 * A);
+  if (t < 1 - B) return distance * peak * (t - A / 2);
+  return distance * (1 - peak * (1 - t) * (1 - t) / (2 * B));
+}
+
+const reels = [0, 1, 2].map(() => ({ pos: Math.floor(Math.random() * 4), spin: null, blur: false }));
+const hud = { credits: 0, bet: '', win: 0, message: 'Pull the lever\nor press SPACE\n(again to stop)' };
+let spinning = false, leverUntil = 0, partyUntil = 0, coins = [];
+
+function refresh() {
+  hud.credits = credits;
+  hud.bet = freeSpins > 0 ? 'FREE x' + freeSpins : 'BET ' + bet();
+  $('lower').disabled = spinning || freeSpins > 0 || betIndex === 0;
+  $('raise').disabled = spinning || freeSpins > 0 || betIndex === 2 || BETS[betIndex + 1] > credits;
+}
+
+function reset() {
+  credits = 500; betIndex = 0; freeSpins = 0; hud.win = 0;
+  $('popup').hidden = true;
+  refresh();
+}
+
+function spin() {
+  if (!$('popup').hidden) return;
+  if (spinning) { reels.forEach(r => { if (r.spin) r.spin.rate = 4; }); return; }
+  if (!canSpin()) { $('popup').hidden = false; return; }
+
+  const stake = bet(), free = freeSpins > 0;
+  if (free) freeSpins--; else credits -= stake;
+  const freeLeft = freeSpins, shown = credits;
+  const result = [roll(), roll(), roll()], win = result[0] === result[1] && result[1] === result[2];
+  const payout = win ? stake * PAYS[result[0]] : 0, awarded = win && result[0] === 3 ? 5 : 0;
+  credits += payout; freeSpins += awarded;
+  while (!canSpin() && betIndex > 0) betIndex--;
+
+  spinning = true; partyUntil = 0;
+  refresh();
+  // Keep the outcome hidden until the reels stop.
+  Object.assign(hud, { credits: shown, bet: freeLeft > 0 ? 'FREE x' + freeLeft : 'BET ' + stake, win: 0, message: 'Good luck!' });
+  leverUntil = performance.now() + 250;
+  play('lever'); play('spin');
+
+  reels.forEach((reel, i) => {
+    const start = Math.round(reel.pos), distance = (3 + i) * 4 + (result[i] - start % 4 + 4) % 4;
+    reel.spin = { start, distance, target: result[i], time: 0, seconds: 0.9 + i * 0.3, rate: 1 };
+  });
+  reels.done = () => {
+    audio.spin.pause();
+    spinning = false;
+    hud.win = payout;
+    hud.message = awarded ? 'TRIPLE BAR!\n+5 FREE SPINS' : win ? (result[0] === 0 ? 'JACKPOT!' : 'YOU WIN!') : freeSpins > 0 ? 'Free spin ready' : 'Try again';
+    $('status').textContent = hud.message + ' Credits ' + credits;
+    refresh();
+    if (win) {
+      const jackpot = result[0] === 0;
+      play(jackpot ? 'jackpot' : 'win');
+      partyUntil = performance.now() + 1600;
+      coins = Array.from({ length: jackpot ? 60 : 24 }, () =>
+        ({ x: 640 + Math.random() * 180 - 90, y: 460, vx: Math.random() * 840 - 420, vy: -(350 + Math.random() * 600) }));
+    }
+    if (!canSpin()) $('popup').hidden = false;
+  };
+}
+
+function update(dt) {
+  for (const reel of reels) {
+    const s = reel.spin;
+    if (!s) continue;
+    s.time += dt * s.rate;
+    if (s.time < s.seconds) {
+      const next = s.start + travelled(s.time / s.seconds, s.distance);
+      reel.blur = next - reel.pos > 8 * dt;
+      reel.pos = next;
+    } else {
+      reel.spin = null; reel.blur = false; reel.pos = s.target;
+      play('stop');
+      if (reels.every(r => !r.spin)) reels.done();
+    }
+  }
+  for (const c of coins) { c.vy += 1400 * dt; c.x += c.vx * dt; c.y += c.vy * dt; }
+  coins = coins.filter(c => c.y < 760);
+}
+
+const draw = (i, x, y, w, h) => { if (i.complete && i.naturalWidth) g.drawImage(i, x, y, w, h); };
+function text(s, x, y, size) {
+  g.font = `bold ${size}px system-ui,sans-serif`; g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  String(s).split('\n').forEach((line, i, all) => g.fillText(line, x, y + (i - (all.length - 1) / 2) * size * 1.2));
+}
+
+function render(now) {
+  draw(art.background, 0, 0, 1280, 720);
+  const machine = i => draw(i, 232, 0, 816, 624);
+  machine(art.reel_backdrop);
+  const party = now < partyUntil;
+  reels.forEach((reel, r) => {
+    const x = 232 + [229, 359, 489][r];
+    g.save(); g.beginPath(); g.rect(x, 246, 108, 210); g.clip();
+    for (let i = Math.floor(reel.pos) - 2; i <= Math.floor(reel.pos) + 2; i++) {
+      const size = party && i === Math.round(reel.pos) ? 96 * (1 + 0.18 * Math.abs(Math.sin(now / 1000 * Math.PI * 3))) : 96;
+      draw(art[NAMES[(i % 4 + 4) % 4] + (reel.blur ? '_blur' : '')], x + 54 - size / 2, 351 - (i - reel.pos) * 105 - size / 2, size, size);
+    }
+    g.restore();
+  });
+  machine(art.glass); machine(art.machine_frame);
+  const step = Math.floor(now / 1000 * (party ? 14 : 4));
+  for (let i = 0; i < 13; i++) {
+    const a = Math.PI * (1 - (i + 0.5) / 13);
+    g.globalAlpha = (i + step) % 3 === 0 ? 1 : 0.35;
+    draw(art.lamp, 645 + 256 * Math.cos(a) - 14, 157 - 137 * Math.sin(a) - 14, 28, 28);
+  }
+  g.globalAlpha = 1;
+  machine(now < leverUntil ? art.lever_down : art.lever_up);
+
+  for (const [x, label, value] of [[250, 'CREDITS', hud.credits], [1030, 'WIN', hud.win]]) {
+    draw(art.panel, x - 130, 620, 260, 96); text(label, x, 646, 20); text(value, x, 682, 36);
+  }
+  draw(art.panel, 510, 620, 260, 96); text(hud.bet, 640, 668, 36);
+  draw(art.popup, 35, 100, 300, 440); text('MATCH ALL 3', 185, 135, 28);
+  [0, 3, 2, 1].forEach((s, row) => {
+    const y = 195 + row * 80;
+    draw(art[NAMES[s]], 88, y - 32, 64, 64); text('bet x' + PAYS[s], 225, y, 30);
+  });
+  text('3 x BAR also gives\n5 FREE SPINS', 185, 495, 20);
+  text(hud.message, 1130, 270, 30);
+  for (const c of coins) draw(art.coin, c.x - 23, c.y - 23, 46, 46);
+}
+
+$('lever').addEventListener('pointerdown', e => { if (e.button === 0) spin(); });
+$('lever').addEventListener('click', e => { if (e.detail === 0) spin(); });  // keyboard activation
+addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.target.closest('#popup')) return;
+  e.preventDefault();
+  if (!e.repeat) spin();
+});
+addEventListener('keyup', e => { if (e.code === 'Space' && !e.target.closest('#popup')) e.preventDefault(); });
+$('lower').onclick = () => { betIndex--; refresh(); };
+$('raise').onclick = () => { betIndex++; refresh(); };
+$('yes').onclick = () => { reset(); hud.message = 'Fresh credits.\nGood luck!'; };
+$('no').onclick = () => { $('popup').hidden = true; };
+
+const fit = () => { $('game').style.transform = `translate(-50%,-50%) scale(${Math.min(innerWidth / 1280, innerHeight / 720)})`; };
+addEventListener('resize', fit); fit(); reset();
+let last = performance.now();
+requestAnimationFrame(function frame(now) {
+  update(Math.min((now - last) / 1000, 0.05)); last = now;
+  render(now);
+  requestAnimationFrame(frame);
+});
+</script>
+</body>
+</html>
